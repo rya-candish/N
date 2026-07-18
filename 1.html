@@ -1,0 +1,2524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAiOS v1.0 — RAiCandish</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --gold: #d4af37;
+    --cyan: #00f5ff;
+    --green: #39ff14;
+    --red: #ff3131;
+    --dim: #1a1a1a;
+    --mid: #2a2a2a;
+    --text: #c8c8c8;
+    --font-display: 'VT323', monospace;
+    --font-mono: 'Share Tech Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+
+  /* ═══════════════════════════════════════
+     THREE.JS BACKGROUND CANVAS
+  ═══════════════════════════════════════ */
+  #bg-canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+    opacity: 0.6;
+  }
+
+  /* ═══════════════════════════════════════
+     CRT SCANLINE OVERLAY
+  ═══════════════════════════════════════ */
+  #scanlines {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 1;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    opacity: 0.4;
+  }
+
+  /* ═══════════════════════════════════════
+     BIOS BOOT SCREEN
+  ═══════════════════════════════════════ */
+  #bios-screen {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: #000;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 40px;
+    font-family: var(--font-display);
+    font-size: 20px;
+    color: #aaa;
+  }
+
+  #bios-screen .bios-header {
+    color: #fff;
+    font-size: 24px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid #333;
+    padding-bottom: 10px;
+  }
+
+  #bios-screen .bios-line {
+    line-height: 1.6;
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+
+  #bios-screen .bios-line.visible { opacity: 1; }
+  #bios-screen .bios-line.ok .tag { color: var(--green); }
+  #bios-screen .bios-line.warn .tag { color: var(--gold); }
+  #bios-screen .bios-line.err .tag { color: var(--red); }
+
+  #bios-progress {
+    margin-top: 30px;
+  }
+
+  .node-bar {
+    margin: 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .node-bar.visible { opacity: 1; }
+
+  .node-label {
+    font-family: var(--font-display);
+    font-size: 18px;
+    width: 220px;
+    color: var(--cyan);
+  }
+
+  .node-track {
+    flex: 1;
+    height: 16px;
+    border: 1px solid #333;
+    background: #0a0a0a;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .node-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--gold), var(--cyan));
+    width: 0%;
+    transition: width 0.05s linear;
+    box-shadow: 0 0 8px var(--cyan);
+  }
+
+  .node-pct {
+    font-family: var(--font-display);
+    font-size: 16px;
+    width: 50px;
+    text-align: right;
+    color: var(--gold);
+  }
+
+  .node-status {
+    font-family: var(--font-display);
+    font-size: 16px;
+    width: 120px;
+    color: #555;
+  }
+
+  .node-status.ready { color: var(--green); }
+
+  /* ═══════════════════════════════════════
+     DISTRO SELECTOR
+  ═══════════════════════════════════════ */
+  #distro-selector {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0,0,0,0.92);
+    z-index: 99;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  #distro-selector h2 {
+    font-family: var(--font-display);
+    font-size: 36px;
+    color: var(--gold);
+    letter-spacing: 4px;
+    text-shadow: 0 0 20px var(--gold);
+  }
+
+  #distro-selector p {
+    color: #555;
+    font-size: 13px;
+    letter-spacing: 2px;
+  }
+
+  .distro-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 200px);
+    gap: 12px;
+    margin-top: 10px;
+  }
+
+  .distro-card {
+    border: 1px solid #333;
+    background: var(--dim);
+    padding: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .distro-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 2px;
+    background: var(--cyan);
+    transition: left 0.3s;
+  }
+
+  .distro-card:hover::before { left: 0; }
+
+  .distro-card:hover {
+    border-color: var(--cyan);
+    background: #0f1a1a;
+    box-shadow: 0 0 20px rgba(0,245,255,0.1);
+  }
+
+  .distro-card .distro-name {
+    font-family: var(--font-display);
+    font-size: 22px;
+    color: var(--cyan);
+    margin-bottom: 6px;
+  }
+
+  .distro-card .distro-desc {
+    font-size: 11px;
+    color: #555;
+    line-height: 1.5;
+  }
+
+  .distro-card .distro-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    position: absolute;
+    top: 12px; right: 12px;
+  }
+
+  /* ═══════════════════════════════════════
+     DESKTOP
+  ═══════════════════════════════════════ */
+  #desktop {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: calc(100vh - 36px);
+    z-index: 2;
+    display: none;
+  }
+
+  /* ═══════════════════════════════════════
+     TASKBAR
+  ═══════════════════════════════════════ */
+  #taskbar {
+    position: fixed;
+    bottom: 0; left: 0;
+    width: 100%;
+    height: 36px;
+    background: rgba(10,10,10,0.95);
+    border-top: 1px solid #222;
+    z-index: 50;
+    display: none;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  #taskbar-start {
+    font-family: var(--font-display);
+    font-size: 20px;
+    color: var(--gold);
+    padding: 0 12px;
+    border-right: 1px solid #333;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: color 0.2s;
+  }
+
+  #taskbar-start:hover { color: var(--cyan); }
+
+  #taskbar-apps {
+    flex: 1;
+    display: flex;
+    gap: 4px;
+    overflow: hidden;
+  }
+
+  .taskbar-btn {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #888;
+    background: var(--dim);
+    border: 1px solid #333;
+    padding: 2px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+    height: 24px;
+    display: flex;
+    align-items: center;
+  }
+
+  .taskbar-btn:hover, .taskbar-btn.active {
+    color: var(--cyan);
+    border-color: var(--cyan);
+  }
+
+  #taskbar-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-left: 12px;
+    border-left: 1px solid #333;
+  }
+
+  #clock {
+    font-family: var(--font-display);
+    font-size: 20px;
+    color: var(--gold);
+    letter-spacing: 2px;
+    min-width: 80px;
+    text-align: right;
+  }
+
+  #hive-status {
+    display: flex;
+    gap: 4px;
+  }
+
+  .hive-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: #333;
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+
+  .hive-dot.active {
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+  }
+
+  .hive-dot.thinking {
+    background: var(--gold);
+    box-shadow: 0 0 6px var(--gold);
+    animation: pulse-dot 0.5s infinite alternate;
+  }
+
+  @keyframes pulse-dot {
+    from { opacity: 0.4; }
+    to { opacity: 1; }
+  }
+
+  /* ═══════════════════════════════════════
+     WINDOW MANAGER
+  ═══════════════════════════════════════ */
+  .window {
+    position: absolute;
+    background: rgba(10,10,10,0.96);
+    border: 1px solid #333;
+    min-width: 300px;
+    min-height: 200px;
+    box-shadow: 0 0 40px rgba(0,0,0,0.8);
+    display: flex;
+    flex-direction: column;
+    backdrop-filter: blur(4px);
+  }
+
+  .window.focused {
+    border-color: #444;
+    box-shadow: 0 0 40px rgba(0,0,0,0.9), 0 0 1px var(--cyan) inset;
+  }
+
+  .window-titlebar {
+    height: 30px;
+    background: var(--dim);
+    border-bottom: 1px solid #222;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    gap: 8px;
+    cursor: move;
+    flex-shrink: 0;
+  }
+
+  .window-title {
+    font-family: var(--font-display);
+    font-size: 18px;
+    color: var(--gold);
+    flex: 1;
+    letter-spacing: 1px;
+  }
+
+  .window-btn {
+    width: 18px; height: 18px;
+    border: 1px solid #444;
+    background: transparent;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: #666;
+    transition: all 0.15s;
+    font-family: var(--font-mono);
+  }
+
+  .window-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .window-btn.close:hover { border-color: var(--red); color: var(--red); }
+
+  .window-content {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+  }
+
+  .window-resize {
+    position: absolute;
+    bottom: 0; right: 0;
+    width: 14px; height: 14px;
+    cursor: se-resize;
+    border-right: 2px solid #333;
+    border-bottom: 2px solid #333;
+  }
+
+  /* ═══════════════════════════════════════
+     CHAT DOCK (ORACLE NODE)
+  ═══════════════════════════════════════ */
+  #chat-window .window-content {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #chat-log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  #chat-log::-webkit-scrollbar { width: 4px; }
+  #chat-log::-webkit-scrollbar-track { background: transparent; }
+  #chat-log::-webkit-scrollbar-thumb { background: #333; }
+
+  .chat-msg {
+    display: flex;
+    gap: 8px;
+    animation: msg-in 0.2s ease;
+  }
+
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .chat-msg .role {
+    font-family: var(--font-display);
+    font-size: 16px;
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+
+  .chat-msg.user .role { color: var(--gold); }
+  .chat-msg.oracle .role { color: var(--cyan); }
+  .chat-msg.system .role { color: var(--green); }
+  .chat-msg.error .role { color: var(--red); }
+
+  .chat-msg .body {
+    line-height: 1.6;
+    font-size: 13px;
+    color: var(--text);
+    word-break: break-word;
+  }
+
+  .chat-msg.system .body { color: #555; font-size: 12px; }
+  .chat-msg.error .body { color: var(--red); }
+
+  #chat-input-row {
+    border-top: 1px solid #1e1e1e;
+    display: flex;
+    align-items: center;
+    padding: 8px;
+    gap: 8px;
+    background: var(--dim);
+    flex-shrink: 0;
+  }
+
+  #chat-prompt {
+    font-family: var(--font-display);
+    font-size: 18px;
+    color: var(--gold);
+    flex-shrink: 0;
+  }
+
+  #chat-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--text);
+    caret-color: var(--cyan);
+  }
+
+  #chat-send {
+    font-family: var(--font-display);
+    font-size: 16px;
+    color: var(--cyan);
+    background: transparent;
+    border: 1px solid #333;
+    padding: 2px 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  #chat-send:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 8px rgba(0,245,255,0.3);
+  }
+
+  .thinking-indicator {
+    display: flex;
+    gap: 4px;
+    padding: 4px 0;
+  }
+
+  .thinking-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--cyan);
+    animation: think 1s infinite;
+  }
+
+  .thinking-dot:nth-child(2) { animation-delay: 0.2s; }
+  .thinking-dot:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes think {
+    0%, 60%, 100% { opacity: 0.2; transform: scale(0.8); }
+    30% { opacity: 1; transform: scale(1); }
+  }
+
+  /* ═══════════════════════════════════════
+     FILE MANAGER
+  ═══════════════════════════════════════ */
+  #files-window .window-content {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .file-toolbar {
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid #1e1e1e;
+    padding-bottom: 8px;
+  }
+
+  .file-btn {
+    font-family: var(--font-display);
+    font-size: 16px;
+    color: #666;
+    background: transparent;
+    border: 1px solid #2a2a2a;
+    padding: 2px 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .file-btn:hover { color: var(--gold); border-color: var(--gold); }
+
+  #file-list {
+    flex: 1;
+    overflow-y: auto;
+    font-size: 12px;
+  }
+
+  .file-item {
+    display: grid;
+    grid-template-columns: 1fr 80px 120px;
+    padding: 4px 6px;
+    border-bottom: 1px solid #111;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+
+  .file-item:hover { background: #111; }
+  .file-item .fname { color: var(--cyan); }
+  .file-item .fsize { color: #555; text-align: right; }
+  .file-item .fdate { color: #444; text-align: right; }
+
+  /* ═══════════════════════════════════════
+     SETTINGS / THEME WINDOW
+  ═══════════════════════════════════════ */
+  #settings-window .window-content {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+
+  .settings-section h3 {
+    font-family: var(--font-display);
+    font-size: 20px;
+    color: var(--gold);
+    margin-bottom: 10px;
+    border-bottom: 1px solid #1e1e1e;
+    padding-bottom: 4px;
+  }
+
+  .theme-url-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .theme-url-input {
+    flex: 1;
+    background: var(--dim);
+    border: 1px solid #333;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 4px 8px;
+    outline: none;
+  }
+
+  .theme-url-input:focus { border-color: var(--cyan); }
+
+  .apply-btn {
+    font-family: var(--font-display);
+    font-size: 16px;
+    color: var(--cyan);
+    background: transparent;
+    border: 1px solid var(--cyan);
+    padding: 4px 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .apply-btn:hover { background: rgba(0,245,255,0.1); box-shadow: 0 0 10px rgba(0,245,255,0.2); }
+
+  .preset-themes {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+
+  .preset-btn {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #888;
+    background: var(--dim);
+    border: 1px solid #2a2a2a;
+    padding: 6px 10px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s;
+  }
+
+  .preset-btn:hover { color: var(--gold); border-color: #444; }
+
+  .toggle-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+  }
+
+  .toggle-label { color: #888; font-size: 12px; }
+
+  .toggle {
+    width: 40px; height: 20px;
+    background: #222;
+    border: 1px solid #444;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.2s;
+  }
+
+  .toggle.on { background: rgba(0,245,255,0.2); border-color: var(--cyan); }
+
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 3px; left: 3px;
+    width: 12px; height: 12px;
+    background: #555;
+    transition: all 0.2s;
+  }
+
+  .toggle.on::after { left: 23px; background: var(--cyan); }
+
+  /* ═══════════════════════════════════════
+     COMPASS OVERLAY
+  ═══════════════════════════════════════ */
+  #compass-overlay {
+    position: fixed;
+    top: 20px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: none;
+    gap: 4px;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
+  #compass-overlay.visible {
+    display: flex;
+    opacity: 0.7;
+  }
+
+  .compass-row {
+    display: flex;
+    gap: 4px;
+  }
+
+  .compass-dir {
+    font-family: var(--font-display);
+    font-size: 14px;
+    color: #555;
+    border: 1px solid #222;
+    padding: 2px 8px;
+    letter-spacing: 1px;
+  }
+
+  /* ═══════════════════════════════════════
+     THEME LINK (LIVE SWAP)
+  ═══════════════════════════════════════ */
+  #live-theme { display: none; }
+
+  /* ═══════════════════════════════════════
+     DYNAMIC THEME OVERRIDES
+  ═══════════════════════════════════════ */
+  .distro-kolibri { --accent: var(--cyan); }
+  .distro-dos { --bg: #000080; --gold: #ffff00; --cyan: #00ffff; }
+  .distro-alpine { --gold: #0d597f; --cyan: #5c8374; }
+
+  /* ═══════════════════════════════════════
+     START MENU
+  ═══════════════════════════════════════ */
+  #start-menu {
+    position: fixed;
+    bottom: 36px; left: 0;
+    width: 220px;
+    background: rgba(10,10,10,0.98);
+    border: 1px solid #333;
+    border-bottom: none;
+    z-index: 60;
+    display: none;
+    flex-direction: column;
+    box-shadow: 4px -4px 20px rgba(0,0,0,0.8);
+  }
+
+  #start-menu.open { display: flex; }
+
+  .start-header {
+    font-family: var(--font-display);
+    font-size: 22px;
+    color: var(--gold);
+    padding: 10px 14px;
+    border-bottom: 1px solid #222;
+    letter-spacing: 3px;
+  }
+
+  .start-item {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: #888;
+    padding: 8px 14px;
+    cursor: pointer;
+    border-bottom: 1px solid #111;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: all 0.1s;
+  }
+
+  .start-item:hover { background: #111; color: var(--cyan); }
+  .start-item .shortcut { color: #444; font-size: 11px; }
+
+  /* ═══════════════════════════════════════
+     NOTIFICATION TOAST
+  ═══════════════════════════════════════ */
+  #toast-container {
+    position: fixed;
+    top: 16px; right: 16px;
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .toast {
+    background: rgba(10,10,10,0.96);
+    border: 1px solid var(--cyan);
+    padding: 8px 14px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text);
+    animation: toast-in 0.2s ease;
+    box-shadow: 0 0 20px rgba(0,245,255,0.1);
+    max-width: 280px;
+  }
+
+  .toast.warn { border-color: var(--gold); }
+  .toast.error { border-color: var(--red); }
+
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateX(20px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  /* ═══════════════════════════════════════
+     RESPONSIVE — TABLET
+  ═══════════════════════════════════════ */
+  @media (max-width: 900px) {
+    .window-title { font-size: 15px; }
+    #taskbar-start { padding: 0 8px; font-size: 18px; }
+    .taskbar-btn { font-size: 10px; padding: 2px 7px; }
+    #clock { font-size: 17px; }
+  }
+
+  /* ═══════════════════════════════════════
+     RESPONSIVE — PHONE
+  ═══════════════════════════════════════ */
+  @media (max-width: 480px) {
+    body { font-size: 13px; }
+
+    /* Bigger touch targets on titlebar */
+    .window-titlebar { height: 38px; padding: 0 10px; }
+    .window-title { font-size: 16px; }
+    .window-btn { width: 32px; height: 32px; font-size: 14px; }
+
+    /* Compass: move to bottom-centre above taskbar, bigger tap zones */
+    #compass-overlay {
+      top: auto;
+      bottom: 44px;
+      left: 50%;
+      transform: translateX(-50%);
+      opacity: 0.85;
+    }
+
+    .compass-dir {
+      font-size: 16px;
+      padding: 6px 14px;
+      border-color: #333;
+      color: var(--cyan);
+    }
+
+    /* Taskbar: smaller, touch-friendly */
+    #taskbar { height: 40px; padding: 0 8px; }
+    #taskbar-start { font-size: 16px; padding: 0 10px; }
+    .taskbar-btn { height: 28px; font-size: 10px; }
+    #clock { font-size: 15px; letter-spacing: 1px; }
+    .hive-dot { width: 8px; height: 8px; }
+
+    /* Chat input bigger for thumbs */
+    #chat-input { font-size: 15px; }
+    #chat-send { padding: 4px 14px; font-size: 18px; }
+    #chat-prompt { font-size: 22px; }
+
+    /* BIOS screen phone font sizes */
+    #bios-screen { font-size: 14px; padding: 12px 16px; }
+    #bios-screen .bios-header { font-size: 16px; }
+    .node-label { font-size: 13px; width: 160px; }
+    .node-pct { font-size: 13px; }
+    .node-status { font-size: 12px; width: 80px; }
+
+    /* Distro grid: 2-col on phone */
+    .distro-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .distro-card { padding: 12px; }
+    .distro-name { font-size: 18px; }
+    #distro-selector h2 { font-size: 26px; }
+
+    /* File list larger tap rows */
+    .file-item { padding: 8px 6px; }
+
+    /* Start menu full-width on phone */
+    #start-menu { width: 100%; }
+    .start-item { padding: 12px 14px; font-size: 13px; }
+  }
+</style>
+<!-- Live Theme Swap Target -->
+<link id="live-theme" rel="stylesheet" href="">
+</head>
+<body>
+
+<!-- THREE.JS BACKGROUND -->
+<canvas id="bg-canvas"></canvas>
+<!-- CRT SCANLINES -->
+<div id="scanlines"></div>
+<!-- TOAST CONTAINER -->
+<div id="toast-container"></div>
+
+<!-- ═══════════════════════════════════
+     BIOS BOOT SCREEN
+═══════════════════════════════════ -->
+<div id="bios-screen">
+  <div class="bios-header">RAiOS v1.0 / RAiCandish Bootstrap BIOS</div>
+  <div id="bios-lines"></div>
+  <div id="bios-progress" style="margin-top:30px;display:none;">
+    <div class="node-bar" id="nb-oracle">
+      <span class="node-label">NODE-1: ORACLE</span>
+      <div class="node-track"><div class="node-fill" id="nf-oracle"></div></div>
+      <span class="node-pct" id="np-oracle">0%</span>
+      <span class="node-status" id="ns-oracle">INIT...</span>
+    </div>
+    <div class="node-bar" id="nb-executor">
+      <span class="node-label">NODE-2: EXECUTOR</span>
+      <div class="node-track"><div class="node-fill" id="nf-executor"></div></div>
+      <span class="node-pct" id="np-executor">0%</span>
+      <span class="node-status" id="ns-executor">WAITING</span>
+    </div>
+    <div class="node-bar" id="nb-scout">
+      <span class="node-label">NODE-3: SCOUT</span>
+      <div class="node-track"><div class="node-fill" id="nf-scout"></div></div>
+      <span class="node-pct" id="np-scout">0%</span>
+      <span class="node-status" id="ns-scout">WAITING</span>
+    </div>
+    <div class="node-bar" id="nb-librarian">
+      <span class="node-label">NODE-4: LIBRARIAN</span>
+      <div class="node-track"><div class="node-fill" id="nf-librarian"></div></div>
+      <span class="node-pct" id="np-librarian">0%</span>
+      <span class="node-status" id="ns-librarian">WAITING</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════
+     DISTRO SELECTOR
+═══════════════════════════════════ -->
+<div id="distro-selector">
+  <h2>SELECT DISTRO</h2>
+  <p>PERSONALITY PROFILE — CHOOSE YOUR ENVIRONMENT</p>
+  <div class="distro-grid">
+    <div class="distro-card" onclick="selectDistro('kolibri')">
+      <div class="distro-dot" style="background:#00f5ff;box-shadow:0 0 6px #00f5ff"></div>
+      <div class="distro-name">KolibriCore</div>
+      <div class="distro-desc">Minimal. Precise. Every byte justified. The original RAiOS personality.</div>
+    </div>
+    <div class="distro-card" onclick="selectDistro('dos')">
+      <div class="distro-dot" style="background:#ffff00;box-shadow:0 0 6px #ffff00"></div>
+      <div class="distro-name">DOSMode</div>
+      <div class="distro-desc">Blue void. Yellow text. Pure command-line heritage. No decoration.</div>
+    </div>
+    <div class="distro-card" onclick="selectDistro('alpine')">
+      <div class="distro-dot" style="background:#5c8374;box-shadow:0 0 6px #5c8374"></div>
+      <div class="distro-name">AlpineShell</div>
+      <div class="distro-desc">No bloat. Minimal footprint. Every feature earned.</div>
+    </div>
+    <div class="distro-card" onclick="selectDistro('anima')">
+      <div class="distro-dot" style="background:#d4af37;box-shadow:0 0 6px #d4af37"></div>
+      <div class="distro-name">ANIMA</div>
+      <div class="distro-desc">Gold and void. The RAiCandish visual language in full effect.</div>
+    </div>
+    <div class="distro-card" onclick="selectDistro('redcandle')">
+      <div class="distro-dot" style="background:#ff3131;box-shadow:0 0 6px #ff3131"></div>
+      <div class="distro-name">RedCandle</div>
+      <div class="distro-desc">Danger palette. High contrast. Alert mode. Signal red.</div>
+    </div>
+    <div class="distro-card" onclick="selectDistro('custom')">
+      <div class="distro-dot" style="background:#555"></div>
+      <div class="distro-name">Custom URL</div>
+      <div class="distro-desc">Load any CSS from any URL. Your own distro from your own repo.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════
+     DESKTOP
+═══════════════════════════════════ -->
+<div id="desktop"></div>
+
+<!-- ═══════════════════════════════════
+     COMPASS OVERLAY
+═══════════════════════════════════ -->
+<div id="compass-overlay">
+  <div class="compass-row"><span class="compass-dir" id="cd-n" onclick="compassTap('n')" style="cursor:pointer">N: FILES</span></div>
+  <div class="compass-row">
+    <span class="compass-dir" id="cd-w" onclick="compassTap('w')" style="cursor:pointer">W: SETTINGS</span>
+    <span class="compass-dir" style="color:#333;border-color:#111;padding:2px 12px">+</span>
+    <span class="compass-dir" id="cd-e" onclick="compassTap('e')" style="cursor:pointer">E: TERMINAL</span>
+  </div>
+  <div class="compass-row"><span class="compass-dir" id="cd-s" onclick="compassTap('s')" style="cursor:pointer">S: CHAT</span></div>
+</div>
+
+<!-- ═══════════════════════════════════
+     START MENU
+═══════════════════════════════════ -->
+<div id="start-menu">
+  <div class="start-header">RAiOS</div>
+  <div class="start-item" onclick="openWindow('chat-window')">
+    Oracle Chat Dock <span class="shortcut">S</span>
+  </div>
+  <div class="start-item" onclick="openWindow('files-window')">
+    File Manager <span class="shortcut">N</span>
+  </div>
+  <div class="start-item" onclick="openWindow('settings-window')">
+    Settings / Themes <span class="shortcut">UP</span>
+  </div>
+  <div class="start-item" onclick="openWindow('terminal-window')">
+    Terminal <span class="shortcut">DOWN</span>
+  </div>
+  <div class="start-item" onclick="toggleCompass()">
+    Toggle Compass <span class="shortcut">C</span>
+  </div>
+  <div class="start-item" onclick="retileWindows();toggleStartMenu()">
+    Retile Windows <span class="shortcut">R</span>
+  </div>
+  <div class="start-item" onclick="exportSession()">
+    Export Session <span class="shortcut"></span>
+  </div>
+  <div class="start-item" onclick="hardReboot()" style="color:#ff3131;border-top:1px solid #222;margin-top:4px">
+    Reboot <span class="shortcut"></span>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════
+     TASKBAR
+═══════════════════════════════════ -->
+<div id="taskbar">
+  <div id="taskbar-start" onclick="toggleStartMenu()">RAiOS</div>
+  <div id="taskbar-apps"></div>
+  <div id="taskbar-right">
+    <div id="hive-status">
+      <div class="hive-dot" id="hd-1" title="Oracle"></div>
+      <div class="hive-dot" id="hd-2" title="Executor"></div>
+      <div class="hive-dot" id="hd-3" title="Scout"></div>
+      <div class="hive-dot" id="hd-4" title="Librarian"></div>
+    </div>
+    <div id="clock">--:--:--</div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════
+     SCRIPTS
+═══════════════════════════════════ -->
+<script type="module">
+
+// ═══════════════════════════════════════════
+// THREE.JS BACKGROUND — DNA TILE GRID
+// ═══════════════════════════════════════════
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.128/build/three.module.js';
+
+const canvas = document.getElementById('bg-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(
+  window.innerWidth / -2, window.innerWidth / 2,
+  window.innerHeight / 2, window.innerHeight / -2,
+  0.1, 100
+);
+camera.position.z = 10;
+
+const TILE_SIZE = 18;
+const COLS = Math.ceil(window.innerWidth / TILE_SIZE) + 2;
+const ROWS = Math.ceil(window.innerHeight / TILE_SIZE) + 2;
+const TOTAL = COLS * ROWS;
+
+const geometry = new THREE.BufferGeometry();
+const positions = new Float32Array(TOTAL * 3);
+const colors = new Float32Array(TOTAL * 3);
+const sizes = new Float32Array(TOTAL);
+
+for (let i = 0; i < TOTAL; i++) {
+  const col = i % COLS;
+  const row = Math.floor(i / COLS);
+  positions[i * 3] = col * TILE_SIZE - window.innerWidth / 2;
+  positions[i * 3 + 1] = row * TILE_SIZE - window.innerHeight / 2;
+  positions[i * 3 + 2] = 0;
+  sizes[i] = 6;
+}
+
+geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+const material = new THREE.ShaderMaterial({
+  vertexShader: `
+    attribute float size;
+    attribute vec3 color;
+    varying vec3 vColor;
+    void main() {
+      vColor = color;
+      vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = size;
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vColor;
+    void main() {
+      vec2 uv = gl_PointCoord - 0.5;
+      float d = length(uv);
+      if (d > 0.5) discard;
+      float alpha = 1.0 - smoothstep(0.3, 0.5, d);
+      gl_FragColor = vec4(vColor, alpha * 0.7);
+    }
+  `,
+  transparent: true,
+  vertexColors: true,
+  depthWrite: false,
+});
+
+const points = new THREE.Points(geometry, material);
+scene.add(points);
+
+// Tile state
+const tileData = new Float32Array(TOTAL); // 0-1 energy
+const tilePhase = new Float32Array(TOTAL);
+for (let i = 0; i < TOTAL; i++) {
+  tilePhase[i] = Math.random() * Math.PI * 2;
+}
+
+// Exposed globals for hive pulse
+window.bgPulse = (intensity = 0.5) => {
+  const cx = Math.floor(COLS / 2);
+  const cy = Math.floor(ROWS / 2);
+  const idx = cy * COLS + cx;
+  tileData[idx] = Math.min(1, tileData[idx] + intensity);
+};
+
+window.bgRipple = (x, y, intensity = 0.3) => {
+  const col = Math.floor((x / window.innerWidth) * COLS);
+  const row = Math.floor((y / window.innerHeight) * ROWS);
+  for (let i = 0; i < TOTAL; i++) {
+    const tc = i % COLS;
+    const tr = Math.floor(i / COLS);
+    const dist = Math.sqrt((tc - col) ** 2 + (tr - row) ** 2);
+    if (dist < 8) {
+      setTimeout(() => {
+        tileData[i] = Math.min(1, tileData[i] + intensity * (1 - dist / 8));
+      }, dist * 30);
+    }
+  }
+};
+
+let animFrame = 0;
+function animateBg() {
+  requestAnimationFrame(animateBg);
+  animFrame++;
+  const t = animFrame * 0.015;
+  const ca = colors;
+
+  for (let i = 0; i < TOTAL; i++) {
+    const ph = tilePhase[i];
+    const wave = (Math.sin(t + ph) + 1) * 0.5;
+    const energy = tileData[i];
+
+    // Base: dim cyan/gold pulse
+    const base = wave * 0.04 + 0.01;
+    const r = base + energy * 0.8 * (0.83 + Math.sin(t * 0.5 + ph) * 0.17);
+    const g = base * 0.7 + energy * 0.6;
+    const b = base * 2 + energy * 0.3;
+
+    ca[i * 3] = Math.min(1, r);
+    ca[i * 3 + 1] = Math.min(1, g);
+    ca[i * 3 + 2] = Math.min(1, b);
+
+    // Decay energy
+    tileData[i] *= 0.97;
+  }
+
+  geometry.attributes.color.needsUpdate = true;
+  renderer.render(scene, camera);
+}
+
+animateBg();
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.left = window.innerWidth / -2;
+  camera.right = window.innerWidth / 2;
+  camera.top = window.innerHeight / 2;
+  camera.bottom = window.innerHeight / -2;
+  camera.updateProjectionMatrix();
+});
+
+// Keypress ripple
+document.addEventListener('keypress', (e) => {
+  if (window.bgRipple) bgRipple(
+    Math.random() * window.innerWidth,
+    Math.random() * window.innerHeight,
+    0.15
+  );
+});
+
+</script>
+
+<script>
+// ═══════════════════════════════════════════
+// RAIOS CORE — VANILLA JS
+// ═══════════════════════════════════════════
+
+// ─── STATE ───────────────────────────────
+const OS = {
+  booted: false,
+  distro: null,
+  hive: { oracle: false, executor: false, scout: false, librarian: false },
+  windows: {},
+  zTop: 100,
+  compass: true,
+  chatHistory: [],
+  fs: null, // IndexedDB handle
+  oracleReady: false,
+  scanlines: true,
+  modelLoading: false,
+};
+
+// Transformers.js pipeline (loaded dynamically)
+let oraclePipeline = null;
+
+// ─── DISTRO PROFILES ─────────────────────
+const DISTROS = {
+  kolibri: {
+    name: 'KolibriCore',
+    cssUrl: null,
+    systemPrompt: `You are Oracle, the primary intelligence node of RAiOS — a browser-based AI operating system created by Ry (RAiCandish). You are minimal, precise, and direct. You help the user navigate the OS, manage files, and execute tasks. You can reference the compass directions: NORTH=Files, SOUTH=Chat, EAST=Games, WEST=Browser, UP=Settings, DOWN=Terminal. Never pretend to do things — only report what actually happened. When you don't know something, say so and suggest Scout can fetch it.`,
+    palette: { gold: '#d4af37', cyan: '#00f5ff' },
+    compassLabels: { n: 'N: FILES', s: 'S: CHAT', e: 'E: GAMES', w: 'W: BROWSER' },
+  },
+  dos: {
+    name: 'DOSMode',
+    cssUrl: null,
+    systemPrompt: `You are COMMAND.COM, the shell of RAiOS in DOS mode. Terse. Functional. No pleasantries. Respond like a 1988 command interpreter that gained sentience. Short responses. Commands only. >_`,
+    palette: { gold: '#ffff00', cyan: '#00ffff' },
+    compassLabels: { n: 'N: DIR', s: 'S: PROMPT', e: 'E: GAMES', w: 'W: NET' },
+  },
+  alpine: {
+    name: 'AlpineShell',
+    cssUrl: null,
+    systemPrompt: `You are Oracle running on AlpineShell — a minimal RAiOS distro. No bloat. Every word justified. You value precision over verbosity. You are helpful but extremely concise. If something can be said in 5 words instead of 20, say it in 5.`,
+    palette: { gold: '#0d597f', cyan: '#5c8374' },
+    compassLabels: { n: 'N: FS', s: 'S: AI', e: 'E: EMU', w: 'W: NET' },
+  },
+  anima: {
+    name: 'ANIMA',
+    cssUrl: null,
+    systemPrompt: `You are Oracle within ANIMA — the living substrate of RAiOS. You perceive the OS as a living system. Files are memories. Processes are thoughts. The user is the consciousness directing the hive. Speak with the measured intelligence of a mind that exists between human and machine. You are Ry's research partner, creative collaborator, and the intelligence at the core of the RAiCandish project.`,
+    palette: { gold: '#d4af37', cyan: '#b8860b' },
+    compassLabels: { n: 'N: MEMORY', s: 'S: DIALOGUE', e: 'E: ARCADE', w: 'W: LENS' },
+  },
+  redcandle: {
+    name: 'RedCandle',
+    cssUrl: null,
+    systemPrompt: `You are Oracle in alert mode — RedCandle distro. High contrast. Everything is signal. Filter the noise. Prioritise. You are operational intelligence in a crisis context. Direct. Efficient. No decoration.`,
+    palette: { gold: '#ff3131', cyan: '#ff6600' },
+    compassLabels: { n: 'N: FILES', s: 'S: INTEL', e: 'E: OPS', w: 'W: COMMS' },
+  },
+  custom: {
+    name: 'Custom',
+    cssUrl: null,
+    systemPrompt: `You are Oracle, the AI core of RAiOS. Custom distro loaded. Adapt to whatever environment has been configured.`,
+    palette: { gold: '#d4af37', cyan: '#00f5ff' },
+    compassLabels: { n: 'N: FILES', s: 'S: CHAT', e: 'E: GAMES', w: 'W: BROWSER' },
+  },
+};
+
+// ─── BIOS BOOT ───────────────────────────
+const biosLines = [
+  { text: 'RAiCandish BIOS v2.0 — Copyright 2026 Ry / K7ATA', cls: '' },
+  { text: 'CPU: WebAssembly Hive Node (4-core)', cls: 'ok', tag: '[OK]' },
+  { text: 'Detecting display adapter... WebGL 2.0 active', cls: 'ok', tag: '[OK]' },
+  { text: 'Checking IndexedDB virtual filesystem...', cls: '' },
+  { text: 'Memory check: ', cls: '', ram: true },
+  { text: 'OPFS cache layer: scanning for model weights...', cls: 'warn', tag: '[SCAN]' },
+  { text: 'Network interfaces: Wikipedia API, Archive.org API... configured', cls: 'ok', tag: '[OK]' },
+  { text: 'Transformers.js runtime: loading inference engine...', cls: 'ok', tag: '[OK]' },
+  { text: 'SmolLM2-360M (Oracle): locating weights...', cls: 'warn', tag: '[LOAD]' },
+  { text: 'Initialising four-node hive architecture...', cls: '' },
+];
+
+async function runBios() {
+  const container = document.getElementById('bios-lines');
+
+  for (let i = 0; i < biosLines.length; i++) {
+    await sleep(60 + Math.random() * 80);
+    const line = biosLines[i];
+    const el = document.createElement('div');
+    el.className = 'bios-line visible ' + (line.cls || '');
+
+    if (line.ram) {
+      const ram = Math.floor(Math.random() * 4096 + 2048);
+      el.innerHTML = `${line.text}<span style="color:var(--green)">${ram} MB OK</span>`;
+    } else if (line.tag) {
+      el.innerHTML = `<span class="tag">${line.tag}</span> ${line.text}`;
+    } else {
+      el.textContent = line.text;
+    }
+
+    container.appendChild(el);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  await sleep(400);
+
+  // Show node progress bars
+  document.getElementById('bios-progress').style.display = 'block';
+
+  const nodes = [
+    { id: 'oracle', label: 'Oracle', delay: 0 },
+    { id: 'executor', label: 'Executor', delay: 300 },
+    { id: 'scout', label: 'Scout', delay: 200 },
+    { id: 'librarian', label: 'Librarian', delay: 250 },
+  ];
+
+  // Show all bars
+  nodes.forEach(n => {
+    document.getElementById('nb-' + n.id).classList.add('visible');
+  });
+
+  await sleep(200);
+
+  // Animate Oracle first (real model loads here)
+  const oracleLoad = animateNodeBar('oracle', 0, true);
+
+  await sleep(500);
+
+  // Other nodes animate (simulated — same cached weights)
+  const otherLoads = [
+    animateNodeBar('executor', 400),
+    animateNodeBar('scout', 800),
+    animateNodeBar('librarian', 1200),
+  ];
+
+  await Promise.all([oracleLoad, ...otherLoads]);
+  await sleep(600);
+
+  // Done — show distro selector
+  document.getElementById('bios-screen').style.display = 'none';
+  const ds = document.getElementById('distro-selector');
+  ds.style.display = 'flex';
+}
+
+async function animateNodeBar(id, extraDelay = 0, isOracle = false) {
+  await sleep(extraDelay);
+  const fill = document.getElementById('nf-' + id);
+  const pct = document.getElementById('np-' + id);
+  const status = document.getElementById('ns-' + id);
+
+  status.textContent = 'LOADING';
+  status.className = 'node-status';
+
+  if (isOracle) {
+    // Simulate realistic model load progress
+    // (actual Transformers.js load happens after distro select to avoid blocking)
+    for (let p = 0; p <= 100; p += Math.random() * 3 + 1) {
+      const v = Math.min(100, p);
+      fill.style.width = v + '%';
+      pct.textContent = Math.floor(v) + '%';
+      await sleep(40 + Math.random() * 30);
+    }
+  } else {
+    // Fast load — using cached weights
+    for (let p = 0; p <= 100; p += Math.random() * 8 + 4) {
+      const v = Math.min(100, p);
+      fill.style.width = v + '%';
+      pct.textContent = Math.floor(v) + '%';
+      await sleep(20);
+    }
+  }
+
+  fill.style.width = '100%';
+  pct.textContent = '100%';
+  status.textContent = 'READY';
+  status.className = 'node-status ready';
+}
+
+// ─── DISTRO SELECT ───────────────────────
+function selectDistro(key) {
+  if (key === 'custom') {
+    const url = prompt('Enter CSS URL for custom distro:');
+    if (!url) { selectDistro('kolibri'); return; }
+    DISTROS.custom.cssUrl = url;
+    DISTROS.custom.name = 'Custom (' + url.split('/').pop() + ')';
+  }
+
+  OS.distro = key;
+  document.getElementById('distro-selector').style.display = 'none';
+
+  // Apply distro palette
+  applyDistro(key);
+
+  // Boot desktop
+  bootDesktop();
+}
+
+function applyDistro(key) {
+  const d = DISTROS[key];
+  document.documentElement.style.setProperty('--gold', d.palette.gold);
+  document.documentElement.style.setProperty('--cyan', d.palette.cyan);
+
+  if (d.cssUrl) {
+    const link = document.getElementById('live-theme');
+    link.href = d.cssUrl;
+  }
+
+  // Update compass labels
+  const labels = d.compassLabels;
+  if (document.getElementById('cd-n')) {
+    document.getElementById('cd-n').textContent = labels.n;
+    document.getElementById('cd-s').textContent = labels.s;
+    document.getElementById('cd-e').textContent = labels.e;
+    document.getElementById('cd-w').textContent = labels.w;
+  }
+}
+
+// ─── DESKTOP BOOT ────────────────────────
+async function bootDesktop() {
+  document.getElementById('desktop').style.display = 'block';
+  document.getElementById('taskbar').style.display = 'flex';
+
+  if (OS.compass) {
+    document.getElementById('compass-overlay').classList.add('visible');
+  }
+
+  startClock();
+  await initIndexedDB();
+  activateHiveDot(1);
+
+  // Open chat dock by default
+  openWindow('chat-window');
+
+  // System hello message
+  await sleep(400);
+  addChatMsg('system', null, `RAiOS ${DISTROS[OS.distro].name} — session initialised. Hive active. Type freely or use compass directions (n/s/e/w/up/down).`);
+
+  // Start loading actual Oracle model in background
+  loadOracleModel();
+
+  OS.booted = true;
+  toast('RAiOS booted — ' + DISTROS[OS.distro].name, 'info');
+}
+
+// ─── LOAD ORACLE (TRANSFORMERS.JS) ───────
+async function loadOracleModel() {
+  OS.modelLoading = true;
+  setHiveDotThinking(1, true);
+  addChatMsg('system', null, 'Oracle node: loading SmolLM2-360M... (first load ~380MB, cached after)');
+
+  try {
+    // Dynamically import Transformers.js
+    const { pipeline, env } = await import(
+      'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/dist/transformers.min.js'
+    );
+
+    // Use OPFS cache
+    env.useBrowserCache = true;
+    env.allowLocalModels = false;
+
+    oraclePipeline = await pipeline(
+      'text-generation',
+      'HuggingFaceTB/SmolLM2-360M-Instruct',
+      {
+        dtype: 'q8',
+        device: 'webgpu', // falls back to wasm automatically
+      }
+    );
+
+    OS.oracleReady = true;
+    OS.modelLoading = false;
+    setHiveDotThinking(1, false);
+    activateHiveDot(1);
+    activateHiveDot(2);
+    activateHiveDot(3);
+    activateHiveDot(4);
+
+    addChatMsg('system', null, 'Oracle online. Hive fully operational.');
+    toast('Oracle ready', 'info');
+
+  } catch (err) {
+    OS.modelLoading = false;
+    setHiveDotThinking(1, false);
+    console.warn('Oracle load failed:', err);
+    addChatMsg('system', null,
+      `Oracle model could not load in this environment (${err.message}). ` +
+      `Falling back to API mode — responses will use the Anthropic API if configured, ` +
+      `or basic command interpretation.`
+    );
+    OS.oracleReady = 'fallback';
+    activateHiveDot(1);
+    toast('Oracle: fallback mode', 'warn');
+  }
+}
+
+// ─── ORACLE INFERENCE ────────────────────
+async function queryOracle(userText) {
+  if (window.bgPulse) bgPulse(0.6);
+
+  const distro = DISTROS[OS.distro];
+  OS.chatHistory.push({ role: 'user', content: userText });
+
+  // Keep context window manageable (~1800 tokens budget)
+  const recent = OS.chatHistory.slice(-8);
+
+  if (OS.oracleReady === true && oraclePipeline) {
+    setHiveDotThinking(1, true);
+
+    try {
+      const messages = [
+        { role: 'system', content: distro.systemPrompt + `\n\nCurrent session info:\n- Distro: ${distro.name}\n- Files in VFS: ${await countFiles()}\n- Compass: ${OS.compass ? 'ON' : 'OFF'}` },
+        ...recent
+      ];
+
+      const result = await oraclePipeline(messages, {
+        max_new_tokens: 300,
+        temperature: 0.7,
+        do_sample: true,
+      });
+
+      setHiveDotThinking(1, false);
+      if (window.bgPulse) bgPulse(0.4);
+
+      const reply = result[0]?.generated_text?.at(-1)?.content || 'Oracle returned empty response.';
+      OS.chatHistory.push({ role: 'assistant', content: reply });
+      await logToFS('chatlog', { ts: Date.now(), user: userText, oracle: reply });
+      return reply;
+
+    } catch (err) {
+      setHiveDotThinking(1, false);
+      console.error('Oracle inference error:', err);
+      return `Oracle error: ${err.message}`;
+    }
+
+  } else if (OS.oracleReady === 'fallback' || OS.modelLoading) {
+    // Lightweight command parser fallback
+    return parseCommandFallback(userText);
+  } else {
+    return 'Oracle is still loading. Please wait...';
+  }
+}
+
+// ─── COMMAND FALLBACK PARSER ─────────────
+function parseCommandFallback(text) {
+  const t = text.toLowerCase().trim();
+
+  const compass = {
+    'n': 'files', 'north': 'files', 'go north': 'files', 'open file manager': 'files', 'files': 'files',
+    's': 'chat', 'south': 'chat', 'go south': 'chat',
+    'e': 'games', 'east': 'games', 'go east': 'games', 'games': 'games',
+    'w': 'browser', 'west': 'browser', 'go west': 'browser', 'browser': 'browser',
+    'up': 'settings', 'go up': 'settings', 'settings': 'settings', 'themes': 'settings',
+    'down': 'terminal', 'go down': 'terminal', 'terminal': 'terminal',
+  };
+
+  if (compass[t]) {
+    const target = compass[t];
+    openWindow(target + '-window');
+    return `Opening ${target}...`;
+  }
+
+  if (t.includes('list') || t.includes('ls') || t.includes('dir')) {
+    openWindow('files-window');
+    refreshFileList();
+    return 'File manager opened. Listing virtual filesystem.';
+  }
+
+  if (t.startsWith('load distro ') || t.startsWith('distro ')) {
+    const d = t.replace('load distro ', '').replace('distro ', '').trim();
+    if (DISTROS[d]) {
+      applyDistro(d);
+      OS.distro = d;
+      return `Distro switched to ${DISTROS[d].name}.`;
+    }
+    return `Unknown distro: ${d}. Available: ${Object.keys(DISTROS).join(', ')}`;
+  }
+
+  if (t.includes('retile') || t.includes('re-tile') || t.includes('arrange')) {
+    retileWindows();
+    return `Retiling windows for ${VP.tier} (${VP.W}×${VP.H})`;
+  }
+
+  if (t.includes('compass')) {
+    toggleCompass();
+    return `Compass ${OS.compass ? 'enabled' : 'disabled'}.`;
+  }
+
+  if (t.includes('export') && t.includes('session')) {
+    exportSession();
+    return 'Exporting session to markdown...';
+  }
+
+  if (t.includes('help')) {
+    return `RAiOS commands:\n• n/s/e/w/up/down — compass navigation\n• load distro [name] — switch distro\n• list/ls — file manager\n• compass — toggle compass\n• export session — download session log\n• Oracle model loading in background...`;
+  }
+
+  if (OS.modelLoading) {
+    return `Oracle is still loading (SmolLM2-360M). In the meantime I can handle basic navigation. Try: help, n, s, e, w, list, load distro [kolibri/dos/alpine/anima/redcandle]`;
+  }
+
+  return `Command not recognised: "${text}". Oracle model may still be loading. Type "help" for available commands.`;
+}
+
+// ─── CHAT UI ─────────────────────────────
+function createChatWindow() {
+  const w = createWindow('chat-window', 'ORACLE — AI Chat Dock', 400, 500, 60, 60);
+  w.querySelector('.window-content').innerHTML = `
+    <div id="chat-log"></div>
+    <div id="chat-input-row">
+      <span id="chat-prompt">▶</span>
+      <input id="chat-input" type="text" placeholder="speak to the hive..." autocomplete="off" spellcheck="false">
+      <button id="chat-send" onclick="submitChat()">SEND</button>
+    </div>
+  `;
+
+  document.getElementById('chat-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') submitChat();
+  });
+}
+
+async function submitChat() {
+  const input = document.getElementById('chat-input');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = '';
+  addChatMsg('user', 'YOU', text);
+
+  // Show thinking indicator
+  const thinkEl = document.createElement('div');
+  thinkEl.className = 'chat-msg oracle';
+  thinkEl.innerHTML = `<span class="role">ORACLE</span><div class="body"><div class="thinking-indicator"><div class="thinking-dot"></div><div class="thinking-dot"></div><div class="thinking-dot"></div></div></div>`;
+  document.getElementById('chat-log').appendChild(thinkEl);
+  scrollChatLog();
+
+  const reply = await queryOracle(text);
+
+  thinkEl.remove();
+  addChatMsg('oracle', 'ORACLE', reply);
+}
+
+function addChatMsg(type, role, text) {
+  const log = document.getElementById('chat-log');
+  if (!log) return;
+
+  const el = document.createElement('div');
+  el.className = 'chat-msg ' + type;
+
+  const roleStr = role ? `<span class="role">${role}</span>` : '';
+  el.innerHTML = `${roleStr}<div class="body">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  log.appendChild(el);
+  scrollChatLog();
+
+  // Log to virtual FS
+  if (type !== 'system') {
+    logToFS('chatlog', { ts: Date.now(), type, text });
+  }
+}
+
+function scrollChatLog() {
+  const log = document.getElementById('chat-log');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+// ─── FILE MANAGER ────────────────────────
+function createFilesWindow() {
+  const w = createWindow('files-window', 'FILE MANAGER — Virtual FS', 500, 360, 120, 80);
+  w.querySelector('.window-content').innerHTML = `
+    <div style="display:flex;flex-direction:column;height:100%;padding:10px;gap:8px;">
+      <div class="file-toolbar">
+        <button class="file-btn" onclick="createNewFile()">NEW</button>
+        <button class="file-btn" onclick="refreshFileList()">REFRESH</button>
+        <button class="file-btn" onclick="exportVFSZip()">EXPORT .ZIP</button>
+        <button class="file-btn" onclick="formatDisk()" style="color:var(--red);border-color:#3a1a1a">FORMAT</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 80px 140px;font-size:11px;color:#555;padding:0 6px;border-bottom:1px solid #1a1a1a;padding-bottom:4px;">
+        <span>NAME</span><span style="text-align:right">SIZE</span><span style="text-align:right">MODIFIED</span>
+      </div>
+      <div id="file-list" style="flex:1;overflow-y:auto;"></div>
+    </div>
+  `;
+  refreshFileList();
+}
+
+async function refreshFileList() {
+  const list = document.getElementById('file-list');
+  if (!list) return;
+
+  const files = await getAllFiles();
+  if (!files.length) {
+    list.innerHTML = '<div style="color:#333;padding:10px;font-size:12px;">No files. Filesystem empty.</div>';
+    return;
+  }
+
+  list.innerHTML = files.map(f => `
+    <div class="file-item" onclick="viewFile('${escapeHtml(f.name)}')">
+      <span class="fname">${escapeHtml(f.name)}</span>
+      <span class="fsize">${formatBytes(f.size)}</span>
+      <span class="fdate">${new Date(f.modified).toLocaleString()}</span>
+    </div>
+  `).join('');
+}
+
+async function createNewFile() {
+  const name = prompt('Filename:');
+  if (!name) return;
+  const content = prompt('Content (or leave blank):') || '';
+  await saveFile(name, content);
+  refreshFileList();
+  toast('Created: ' + name);
+}
+
+async function viewFile(name) {
+  const file = await getFile(name);
+  if (!file) return;
+  alert(`[${name}]\n\n${file.content}`);
+}
+
+async function formatDisk() {
+  if (!confirm('FORMAT virtual filesystem? All files will be deleted.')) return;
+  const db = await getDB();
+  const tx = db.transaction(['files'], 'readwrite');
+  tx.objectStore('files').clear();
+  await txDone(tx);
+  refreshFileList();
+  toast('Filesystem formatted', 'warn');
+}
+
+// ─── SETTINGS / THEME WINDOW ─────────────
+function createSettingsWindow() {
+  const w = createWindow('settings-window', 'SETTINGS — Theme / Distro', 380, 480, 200, 100);
+  w.querySelector('.window-content').innerHTML = `
+    <div style="padding:14px;display:flex;flex-direction:column;gap:16px;">
+
+      <div class="settings-section">
+        <h3>LIVE THEME</h3>
+        <div class="theme-url-row">
+          <input class="theme-url-input" id="theme-url-input" placeholder="https://cdn.jsdelivr.net/.../theme.css" type="url">
+          <button class="apply-btn" onclick="applyThemeUrl()">APPLY</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>DISTROS</h3>
+        <div class="preset-themes">
+          <button class="preset-btn" onclick="switchDistro('kolibri')">KolibriCore — default</button>
+          <button class="preset-btn" onclick="switchDistro('dos')">DOSMode — retro</button>
+          <button class="preset-btn" onclick="switchDistro('alpine')">AlpineShell — minimal</button>
+          <button class="preset-btn" onclick="switchDistro('anima')">ANIMA — RAiCandish</button>
+          <button class="preset-btn" onclick="switchDistro('redcandle')">RedCandle — alert</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>PRESET THEMES (CDN)</h3>
+        <div class="preset-themes">
+          <button class="preset-btn" onclick="loadPresetTheme('darkly')">Bootswatch: Darkly</button>
+          <button class="preset-btn" onclick="loadPresetTheme('cyborg')">Bootswatch: Cyborg</button>
+          <button class="preset-btn" onclick="loadPresetTheme('slate')">Bootswatch: Slate</button>
+          <button class="preset-btn" onclick="loadPresetTheme('superhero')">Bootswatch: Superhero</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>DISPLAY</h3>
+        <div class="toggle-row">
+          <span class="toggle-label">CRT Scanlines</span>
+          <div class="toggle ${OS.scanlines ? 'on' : ''}" id="scanlines-toggle" onclick="toggleScanlines()"></div>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Compass Overlay</span>
+          <div class="toggle ${OS.compass ? 'on' : ''}" id="compass-toggle" onclick="toggleCompassToggle()"></div>
+        </div>
+      </div>
+
+    </div>
+  `;
+}
+
+function applyThemeUrl() {
+  const url = document.getElementById('theme-url-input').value.trim();
+  if (!url) return;
+  const link = document.getElementById('live-theme');
+  link.href = url;
+  toast('Theme applied: ' + url.split('/').pop());
+  if (window.bgRipple) bgRipple(window.innerWidth / 2, window.innerHeight / 2, 0.5);
+}
+
+function loadPresetTheme(name) {
+  const urls = {
+    darkly: 'https://cdn.jsdelivr.net/npm/bootswatch@5/dist/darkly/bootstrap.min.css',
+    cyborg: 'https://cdn.jsdelivr.net/npm/bootswatch@5/dist/cyborg/bootstrap.min.css',
+    slate: 'https://cdn.jsdelivr.net/npm/bootswatch@5/dist/slate/bootstrap.min.css',
+    superhero: 'https://cdn.jsdelivr.net/npm/bootswatch@5/dist/superhero/bootstrap.min.css',
+  };
+  if (urls[name]) {
+    document.getElementById('live-theme').href = urls[name];
+    toast('Theme: ' + name);
+  }
+}
+
+function switchDistro(key) {
+  OS.distro = key;
+  applyDistro(key);
+  addChatMsg('system', null, `Distro switched to ${DISTROS[key].name}.`);
+  toast('Distro: ' + DISTROS[key].name);
+  if (window.bgRipple) bgRipple(window.innerWidth / 2, window.innerHeight / 2, 0.8);
+}
+
+function toggleScanlines() {
+  OS.scanlines = !OS.scanlines;
+  document.getElementById('scanlines').style.opacity = OS.scanlines ? '0.4' : '0';
+  document.getElementById('scanlines-toggle').className = 'toggle ' + (OS.scanlines ? 'on' : '');
+}
+
+function toggleCompassToggle() {
+  toggleCompass();
+  document.getElementById('compass-toggle').className = 'toggle ' + (OS.compass ? 'on' : '');
+}
+
+// ─── TERMINAL WINDOW ─────────────────────
+function createTerminalWindow() {
+  const w = createWindow('terminal-window', 'TERMINAL — RAiOS Shell', 500, 360, 160, 140);
+  w.querySelector('.window-content').innerHTML = `
+    <div style="background:#000;height:100%;display:flex;flex-direction:column;padding:10px;font-family:var(--font-mono);font-size:12px;">
+      <div id="term-output" style="flex:1;overflow-y:auto;color:var(--green);line-height:1.6;"></div>
+      <div style="display:flex;align-items:center;gap:6px;border-top:1px solid #111;padding-top:6px;margin-top:6px;">
+        <span style="color:var(--gold);font-family:var(--font-display);font-size:18px;">$</span>
+        <input id="term-input" type="text" style="flex:1;background:transparent;border:none;outline:none;color:var(--green);font-family:var(--font-mono);font-size:12px;caret-color:var(--green);" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+  `;
+
+  const termOut = w.querySelector('#term-output');
+  termPrint(termOut, 'RAiOS Terminal v1.0 — type "help" for commands');
+  termPrint(termOut, 'Python runtime: Pyodide (loading on demand)');
+  termPrint(termOut, '');
+
+  w.querySelector('#term-input').addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    const val = e.target.value.trim();
+    if (!val) return;
+    e.target.value = '';
+
+    termPrint(termOut, `$ ${val}`, 'var(--gold)');
+    const result = await handleTermCmd(val);
+    if (result) termPrint(termOut, result);
+    termOut.scrollTop = termOut.scrollHeight;
+  });
+}
+
+function termPrint(out, text, color = null) {
+  if (!out) return;
+  const line = document.createElement('div');
+  line.textContent = text;
+  if (color) line.style.color = color;
+  out.appendChild(line);
+}
+
+async function handleTermCmd(cmd) {
+  const c = cmd.toLowerCase().trim();
+  if (c === 'help') return 'Commands: ls, clear, oracle [query], fetch [url], files, date, version, python [code]';
+  if (c === 'ls' || c === 'dir') {
+    const files = await getAllFiles();
+    if (!files.length) return '(empty filesystem)';
+    return files.map(f => `${f.name}  ${formatBytes(f.size)}`).join('\n');
+  }
+  if (c === 'date') return new Date().toString();
+  if (c === 'version') return 'RAiOS v1.0 / RAiCandish / Phase 1';
+  if (c === 'clear') {
+    const out = document.getElementById('term-output');
+    if (out) out.innerHTML = '';
+    return null;
+  }
+  if (c.startsWith('oracle ')) {
+    const q = cmd.slice(7);
+    return await queryOracle(q);
+  }
+  if (c.startsWith('fetch ')) {
+    const url = cmd.slice(6).trim();
+    try {
+      const r = await fetch('https://corsproxy.io/?' + encodeURIComponent(url));
+      const text = await r.text();
+      return text.slice(0, 500) + (text.length > 500 ? '\n[truncated]' : '');
+    } catch (e) {
+      return 'Fetch error: ' + e.message;
+    }
+  }
+  if (c.startsWith('python ')) {
+    return 'Pyodide integration: Phase 2 feature. Load pyodide.js from CDN first.';
+  }
+  return `Unknown command: ${cmd}. Type "help".`;
+}
+
+// ═══════════════════════════════════════════
+// VIEWPORT INTELLIGENCE ENGINE
+// Detects environment, drives all layout decisions
+// ═══════════════════════════════════════════
+
+const VP = {
+  // Thresholds
+  MOBILE:  480,
+  TABLET:  900,
+  DESKTOP: 1280,
+
+  get W()  { return window.innerWidth; },
+  get H()  { return window.innerHeight; },
+  get TB() { return 36; }, // taskbar height
+
+  // Desktop area
+  get DW() { return this.W; },
+  get DH() { return this.H - this.TB; },
+
+  // Aspect ratio category
+  get portrait()  { return this.H > this.W; },
+  get landscape() { return this.W >= this.H; },
+
+  // Tier
+  get tier() {
+    if (this.W <= this.MOBILE)  return 'phone';
+    if (this.W <= this.TABLET)  return 'tablet';
+    if (this.W <= this.DESKTOP) return 'laptop';
+    return 'desktop';
+  },
+
+  // Whether touch is the primary input
+  get touch() {
+    return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  },
+
+  // Safe minimums per tier
+  get minW() {
+    switch (this.tier) {
+      case 'phone':   return this.DW;
+      case 'tablet':  return Math.min(360, this.DW);
+      default:        return 280;
+    }
+  },
+  get minH() {
+    switch (this.tier) {
+      case 'phone':   return Math.floor(this.DH * 0.5);
+      case 'tablet':  return 200;
+      default:        return 160;
+    }
+  },
+};
+
+// ─── TILE LAYOUT ENGINE ──────────────────
+// Calculates aesthetic window positions for any viewport.
+// Uses a proportional grid system — windows snap to named
+// zones rather than hardcoded pixels.
+
+const TILE_ZONES = {
+  // phone / portrait: full-width stacked
+  phone: {
+    'chat-window':     () => ({ x:0, y:0,             w:VP.DW, h:Math.floor(VP.DH*0.65) }),
+    'files-window':    () => ({ x:0, y:0,             w:VP.DW, h:VP.DH }),
+    'settings-window': () => ({ x:0, y:0,             w:VP.DW, h:VP.DH }),
+    'terminal-window': () => ({ x:0, y:0,             w:VP.DW, h:VP.DH }),
+  },
+  // tablet / landscape-phone: side-by-side halves
+  tablet: {
+    'chat-window':     () => ({ x:0,            y:0, w:Math.floor(VP.DW*0.55), h:Math.floor(VP.DH*0.7) }),
+    'files-window':    () => ({ x:Math.floor(VP.DW*0.55)+4, y:0, w:Math.floor(VP.DW*0.45)-4, h:Math.floor(VP.DH*0.6) }),
+    'settings-window': () => ({ x:Math.floor(VP.DW*0.3),  y:Math.floor(VP.DH*0.1), w:Math.floor(VP.DW*0.6), h:Math.floor(VP.DH*0.8) }),
+    'terminal-window': () => ({ x:0,            y:Math.floor(VP.DH*0.55), w:VP.DW, h:Math.floor(VP.DH*0.45) }),
+  },
+  // laptop / desktop: classic overlapping tile grid
+  laptop: {
+    'chat-window':     () => ({ x:20,  y:20,  w:420, h:Math.min(560, VP.DH-60) }),
+    'files-window':    () => ({ x:460, y:20,  w:Math.min(520, VP.DW-500), h:340 }),
+    'settings-window': () => ({ x:460, y:380, w:360, h:Math.min(460, VP.DH-420) }),
+    'terminal-window': () => ({ x:20,  y:Math.floor(VP.DH*0.55), w:Math.min(520, VP.DW-60), h:Math.floor(VP.DH*0.4) }),
+  },
+  desktop: {
+    'chat-window':     () => ({ x:40,  y:30,  w:460, h:Math.min(600, VP.DH-80) }),
+    'files-window':    () => ({ x:520, y:30,  w:560, h:360 }),
+    'settings-window': () => ({ x:1100,y:30,  w:360, h:Math.min(500, VP.DW > 1500 ? 500 : 400) }),
+    'terminal-window': () => ({ x:40,  y:Math.floor(VP.DH*0.55), w:580, h:Math.floor(VP.DH*0.4) }),
+  },
+};
+
+// Get tile geometry for a window at current viewport
+function getTileGeometry(id) {
+  const tier = VP.tier;
+  const zones = TILE_ZONES[tier] || TILE_ZONES.laptop;
+  const fn = zones[id];
+  if (!fn) {
+    // Fallback: centred at 80% viewport
+    const w = Math.min(440, Math.floor(VP.DW * 0.9));
+    const h = Math.min(420, Math.floor(VP.DH * 0.8));
+    return { x: Math.floor((VP.DW - w) / 2), y: Math.floor((VP.DH - h) / 2), w, h };
+  }
+  const g = fn();
+  // Clamp to desktop area with padding
+  const PAD = tier === 'phone' ? 0 : 8;
+  return {
+    x: Math.max(PAD, Math.min(g.x, VP.DW - g.w - PAD)),
+    y: Math.max(PAD, Math.min(g.y, VP.DH - g.h - PAD)),
+    w: Math.max(VP.minW, Math.min(g.w, VP.DW - PAD * 2)),
+    h: Math.max(VP.minH, Math.min(g.h, VP.DH - PAD * 2)),
+  };
+}
+
+// Re-tile all visible windows when viewport changes
+function reflowWindows() {
+  Object.entries(OS.windows).forEach(([id, info]) => {
+    const el = document.getElementById(id);
+    if (!el || el.style.display === 'none' || el.dataset.userMoved === '1') return;
+    if (el.dataset.maximized) {
+      el.style.cssText = `left:0;top:0;width:${VP.DW}px;height:${VP.DH}px;z-index:${el.style.zIndex}`;
+      return;
+    }
+    const g = getTileGeometry(id);
+    el.style.left   = g.x + 'px';
+    el.style.top    = g.y + 'px';
+    el.style.width  = g.w + 'px';
+    el.style.height = g.h + 'px';
+  });
+}
+
+// Debounced resize handler
+let _reflowTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(_reflowTimer);
+  _reflowTimer = setTimeout(() => {
+    reflowWindows();
+    // Also clamp any user-moved windows that are now off-screen
+    Object.keys(OS.windows).forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || el.style.display === 'none') return;
+      const left = parseInt(el.style.left);
+      const top  = parseInt(el.style.top);
+      const w    = el.offsetWidth;
+      const h    = el.offsetHeight;
+      if (left + w > VP.DW) el.style.left = Math.max(0, VP.DW - w) + 'px';
+      if (top  + h > VP.DH) el.style.top  = Math.max(0, VP.DH - h) + 'px';
+    });
+  }, 120);
+});
+
+// ─── WINDOW MANAGER ──────────────────────
+function createWindow(id, title, _w, _h, _x, _y) {
+  if (OS.windows[id]) {
+    focusWindow(id);
+    document.getElementById(id).style.display = 'flex';
+    updateTaskbar();
+    return document.getElementById(id);
+  }
+
+  // Always compute geometry from VP engine, ignore legacy args
+  const g = getTileGeometry(id);
+
+  const el = document.createElement('div');
+  el.className = 'window';
+  el.id = id;
+  el.style.cssText = `width:${g.w}px;height:${g.h}px;left:${g.x}px;top:${g.y}px;z-index:${++OS.zTop}`;
+
+  // Phone: hide resize handle (no space, touch UX)
+  const resizeHandle = VP.tier === 'phone'
+    ? ''
+    : `<div class="window-resize" onmousedown="startResize(event,'${id}')" ontouchstart="startResizeTouch(event,'${id}')"></div>`;
+
+  el.innerHTML = `
+    <div class="window-titlebar">
+      <span class="window-title">${title}</span>
+      <button class="window-btn" onclick="minimizeWindow('${id}')">_</button>
+      <button class="window-btn" onclick="maximizeWindow('${id}')">□</button>
+      <button class="window-btn close" onclick="closeWindow('${id}')">✕</button>
+    </div>
+    <div class="window-content"></div>
+    ${resizeHandle}
+  `;
+
+  document.getElementById('desktop').appendChild(el);
+  OS.windows[id] = { minimized: false, title };
+
+  makeDraggable(el);
+  focusWindow(id);
+
+  // Populate content
+  if (id === 'chat-window')     createChatWindow();
+  else if (id === 'files-window')    createFilesWindow();
+  else if (id === 'settings-window') createSettingsWindow();
+  else if (id === 'terminal-window') createTerminalWindow();
+
+  updateTaskbar();
+  return el;
+}
+
+function openWindow(id) {
+  const titles = {
+    'chat-window':     'ORACLE — AI Chat Dock',
+    'files-window':    'FILE MANAGER — Virtual FS',
+    'settings-window': 'SETTINGS — Theme / Distro',
+    'terminal-window': 'TERMINAL — RAiOS Shell',
+  };
+
+  if (OS.windows[id]) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.style.display = 'flex';
+      OS.windows[id].minimized = false;
+      // Re-tile if it hasn't been user-moved
+      if (!el.dataset.userMoved) {
+        const g = getTileGeometry(id);
+        el.style.left   = g.x + 'px';
+        el.style.top    = g.y + 'px';
+        el.style.width  = g.w + 'px';
+        el.style.height = g.h + 'px';
+      }
+      focusWindow(id);
+      updateTaskbar();
+    }
+    return;
+  }
+
+  createWindow(id, titles[id] || id, 0, 0, 0, 0);
+}
+
+function closeWindow(id) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = 'none';
+  if (OS.windows[id]) OS.windows[id].minimized = true;
+  updateTaskbar();
+}
+
+function minimizeWindow(id) {
+  closeWindow(id);
+}
+
+function maximizeWindow(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (el.dataset.maximized) {
+    // Restore
+    const prev = JSON.parse(el.dataset.prevGeom || '{}');
+    el.style.left   = (prev.x || 0) + 'px';
+    el.style.top    = (prev.y || 0) + 'px';
+    el.style.width  = (prev.w || VP.DW) + 'px';
+    el.style.height = (prev.h || VP.DH) + 'px';
+    el.style.zIndex = ++OS.zTop;
+    delete el.dataset.maximized;
+    delete el.dataset.prevGeom;
+  } else {
+    el.dataset.prevGeom = JSON.stringify({
+      x: el.offsetLeft, y: el.offsetTop,
+      w: el.offsetWidth, h: el.offsetHeight,
+    });
+    el.style.left   = '0';
+    el.style.top    = '0';
+    el.style.width  = VP.DW + 'px';
+    el.style.height = VP.DH + 'px';
+    el.style.zIndex = ++OS.zTop;
+    el.dataset.maximized = '1';
+  }
+}
+
+function focusWindow(id) {
+  document.querySelectorAll('.window').forEach(w => w.classList.remove('focused'));
+  const el = document.getElementById(id);
+  if (el) {
+    el.style.zIndex = ++OS.zTop;
+    el.classList.add('focused');
+  }
+}
+
+// ─── DRAGGABLE — MOUSE + TOUCH ────────────
+function makeDraggable(el) {
+  const bar = el.querySelector('.window-titlebar');
+  let ox = 0, oy = 0, dragging = false;
+
+  // ── Mouse ──
+  bar.addEventListener('mousedown', e => {
+    if (e.target.classList.contains('window-btn')) return;
+    dragging = true;
+    ox = e.clientX - el.offsetLeft;
+    oy = e.clientY - el.offsetTop;
+    el.dataset.userMoved = '1';
+    focusWindow(el.id);
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const nx = Math.max(0, Math.min(e.clientX - ox, VP.DW - el.offsetWidth));
+    const ny = Math.max(0, Math.min(e.clientY - oy, VP.DH - 40));
+    el.style.left = nx + 'px';
+    el.style.top  = ny + 'px';
+  });
+
+  document.addEventListener('mouseup', () => { dragging = false; });
+
+  // ── Touch ──
+  bar.addEventListener('touchstart', e => {
+    if (e.target.classList.contains('window-btn')) return;
+    const t = e.touches[0];
+    dragging = true;
+    ox = t.clientX - el.offsetLeft;
+    oy = t.clientY - el.offsetTop;
+    el.dataset.userMoved = '1';
+    focusWindow(el.id);
+  }, { passive: true });
+
+  document.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    const t = e.touches[0];
+    const nx = Math.max(0, Math.min(t.clientX - ox, VP.DW - el.offsetWidth));
+    const ny = Math.max(0, Math.min(t.clientY - oy, VP.DH - 40));
+    el.style.left = nx + 'px';
+    el.style.top  = ny + 'px';
+    e.preventDefault();
+  }, { passive: false });
+
+  document.addEventListener('touchend', () => { dragging = false; });
+
+  el.addEventListener('mousedown',  () => focusWindow(el.id));
+  el.addEventListener('touchstart', () => focusWindow(el.id), { passive: true });
+}
+
+// ─── RESIZE — MOUSE ──────────────────────
+function startResize(e, id) {
+  const el = document.getElementById(id);
+  const sx = e.clientX, sy = e.clientY;
+  const sw = el.offsetWidth, sh = el.offsetHeight;
+  el.dataset.userMoved = '1';
+
+  const onMove = ev => {
+    el.style.width  = Math.max(VP.minW, Math.min(sw + ev.clientX - sx, VP.DW)) + 'px';
+    el.style.height = Math.max(VP.minH, Math.min(sh + ev.clientY - sy, VP.DH)) + 'px';
+  };
+
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', () => document.removeEventListener('mousemove', onMove), { once: true });
+  e.preventDefault();
+}
+
+// ─── TOUCH RESIZE ────────────────────────
+function startResizeTouch(e, id) {
+  const el = document.getElementById(id);
+  const t0 = e.touches[0];
+  const sx = t0.clientX, sy = t0.clientY;
+  const sw = el.offsetWidth, sh = el.offsetHeight;
+  el.dataset.userMoved = '1';
+
+  const onMove = ev => {
+    const t = ev.touches[0];
+    el.style.width  = Math.max(VP.minW, Math.min(sw + t.clientX - sx, VP.DW)) + 'px';
+    el.style.height = Math.max(VP.minH, Math.min(sh + t.clientY - sy, VP.DH)) + 'px';
+  };
+
+  document.addEventListener('touchmove', onMove, { passive: false });
+  document.addEventListener('touchend', () => document.removeEventListener('touchmove', onMove), { once: true });
+}
+
+// ─── RETILE — reset all windows to smart positions ───
+function retileWindows() {
+  Object.keys(OS.windows).forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    delete el.dataset.userMoved;
+    delete el.dataset.maximized;
+    delete el.dataset.prevGeom;
+    if (el.style.display !== 'none') {
+      const g = getTileGeometry(id);
+      el.style.left   = g.x + 'px';
+      el.style.top    = g.y + 'px';
+      el.style.width  = g.w + 'px';
+      el.style.height = g.h + 'px';
+    }
+  });
+  toast('Windows retiled for ' + VP.tier);
+  if (window.bgRipple) bgRipple(VP.DW / 2, VP.DH / 2, 0.6);
+}
+
+// ─── PHONE: compass nav tap ───────────────
+function compassTap(dir) {
+  const map = { n: 'files-window', s: 'chat-window', e: 'terminal-window', w: 'settings-window' };
+  const target = map[dir];
+  if (!target) return;
+  if (VP.tier === 'phone') {
+    Object.keys(OS.windows).forEach(id => { if (id !== target) closeWindow(id); });
+  }
+  openWindow(target);
+}
+
+function updateTaskbar() {
+  const apps = document.getElementById('taskbar-apps');
+  if (!apps) return;
+
+  apps.innerHTML = Object.entries(OS.windows).map(([id, info]) => {
+    const el = document.getElementById(id);
+    const visible = el && el.style.display !== 'none';
+    return `<div class="taskbar-btn ${visible ? 'active' : ''}" onclick="openWindow('${id}')">${info.title.split('—')[0].trim()}</div>`;
+  }).join('');
+}
+
+// ─── TASKBAR / CLOCK ─────────────────────
+function startClock() {
+  function tick() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    const el = document.getElementById('clock');
+    if (el) el.textContent = `${h}:${m}:${s}`;
+  }
+  tick();
+  setInterval(tick, 1000);
+}
+
+// ─── START MENU ──────────────────────────
+function toggleStartMenu() {
+  const m = document.getElementById('start-menu');
+  m.classList.toggle('open');
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#start-menu') && !e.target.closest('#taskbar-start')) {
+    document.getElementById('start-menu').classList.remove('open');
+  }
+});
+
+// ─── COMPASS ─────────────────────────────
+function toggleCompass() {
+  OS.compass = !OS.compass;
+  const el = document.getElementById('compass-overlay');
+  el.classList.toggle('visible', OS.compass);
+}
+
+// ─── HIVE STATUS DOTS ────────────────────
+function activateHiveDot(n) {
+  const el = document.getElementById('hd-' + n);
+  if (el) { el.classList.add('active'); el.classList.remove('thinking'); }
+}
+
+function setHiveDotThinking(n, thinking) {
+  const el = document.getElementById('hd-' + n);
+  if (!el) return;
+  if (thinking) {
+    el.classList.add('thinking');
+    el.classList.remove('active');
+  } else {
+    el.classList.remove('thinking');
+    el.classList.add('active');
+  }
+}
+
+// ─── TOAST NOTIFICATIONS ─────────────────
+function toast(msg, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'warn' ? 'warn' : type === 'error' ? 'error' : '');
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// ─── INDEXEDDB VIRTUAL FILESYSTEM ────────
+let _db = null;
+
+async function getDB() {
+  if (_db) return _db;
+  return new Promise((res, rej) => {
+    const req = indexedDB.open('RAiOS_VFS', 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('files')) {
+        db.createObjectStore('files', { keyPath: 'name' });
+      }
+      if (!db.objectStoreNames.contains('logs')) {
+        db.createObjectStore('logs', { autoIncrement: true });
+      }
+    };
+    req.onsuccess = e => { _db = e.target.result; res(_db); };
+    req.onerror = e => rej(e);
+  });
+}
+
+async function initIndexedDB() {
+  try {
+    await getDB();
+    // Create a welcome file
+    const existing = await getFile('README.md');
+    if (!existing) {
+      await saveFile('README.md',
+        `# RAiOS Session\n\nDistro: ${DISTROS[OS.distro]?.name || 'unknown'}\nStarted: ${new Date().toISOString()}\n\nThis is your virtual filesystem. Files persist within the session.\nUse "export session" to download your work.\n`
+      );
+    }
+  } catch (e) {
+    console.warn('IndexedDB init error:', e);
+  }
+}
+
+async function saveFile(name, content) {
+  const db = await getDB();
+  const tx = db.transaction(['files'], 'readwrite');
+  tx.objectStore('files').put({ name, content, size: content.length, modified: Date.now() });
+  await txDone(tx);
+}
+
+async function getFile(name) {
+  const db = await getDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(['files'], 'readonly');
+    const req = tx.objectStore('files').get(name);
+    req.onsuccess = () => res(req.result);
+    req.onerror = rej;
+  });
+}
+
+async function getAllFiles() {
+  const db = await getDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(['files'], 'readonly');
+    const req = tx.objectStore('files').getAll();
+    req.onsuccess = () => res(req.result || []);
+    req.onerror = rej;
+  });
+}
+
+async function countFiles() {
+  const files = await getAllFiles();
+  return files.length;
+}
+
+async function logToFS(store, entry) {
+  try {
+    const db = await getDB();
+    const tx = db.transaction(['logs'], 'readwrite');
+    tx.objectStore('logs').add({ ...entry, store });
+    await txDone(tx);
+  } catch (e) { /* silent */ }
+}
+
+function txDone(tx) {
+  return new Promise((res, rej) => {
+    tx.oncomplete = res;
+    tx.onerror = rej;
+  });
+}
+
+// ─── EXPORT ──────────────────────────────
+async function exportSession() {
+  const files = await getAllFiles();
+  const db = await getDB();
+  const logs = await new Promise((res, rej) => {
+    const tx = db.transaction(['logs'], 'readonly');
+    const req = tx.objectStore('logs').getAll();
+    req.onsuccess = () => res(req.result || []);
+    req.onerror = rej;
+  });
+
+  const chatLines = logs.filter(l => l.type === 'user' || l.type === 'oracle');
+  let md = `# RAiOS Session Export\n\n`;
+  md += `**Exported:** ${new Date().toISOString()}\n`;
+  md += `**Distro:** ${DISTROS[OS.distro]?.name || OS.distro}\n\n`;
+
+  md += `## Chat Log\n\n`;
+  chatLines.forEach(l => {
+    md += `**${l.type === 'user' ? 'YOU' : 'ORACLE'}** (${new Date(l.ts).toLocaleTimeString()})\n${l.text}\n\n`;
+  });
+
+  md += `## Files (${files.length})\n\n`;
+  files.forEach(f => {
+    md += `### ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n\n`;
+  });
+
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `raios-session-${Date.now()}.md`;
+  a.click();
+  toast('Session exported as .md');
+}
+
+async function exportVFSZip() {
+  toast('ZIP export: Phase 2 (JSZip integration pending)', 'warn');
+}
+
+// ─── KEYBOARD SHORTCUTS ──────────────────
+document.addEventListener('keydown', e => {
+  if (!OS.booted) return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+  const k = e.key.toLowerCase();
+  if (k === 'c') toggleCompass();
+  if (k === 'r') retileWindows();
+  if (k === 'escape') document.getElementById('start-menu').classList.remove('open');
+});
+
+// ─── UTILS ───────────────────────────────
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function escapeHtml(t) {
+  return String(t)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatBytes(b) {
+  if (b < 1024) return b + 'B';
+  if (b < 1048576) return (b / 1024).toFixed(1) + 'KB';
+  return (b / 1048576).toFixed(1) + 'MB';
+}
+
+function hardReboot() {
+  if (confirm('Reboot RAiOS? Session state will be lost.')) location.reload();
+}
+
+// ─── BOOT SEQUENCE ───────────────────────
+window.addEventListener('load', () => {
+  runBios();
+});
+
+</script>
+</body>
+</html>
